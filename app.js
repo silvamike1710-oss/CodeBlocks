@@ -769,10 +769,38 @@ function setActive(blocks, line) {
   src.style.backgroundPosition = `0 ${top}px`;
   src.style.backgroundRepeat = "no-repeat";
 }
+// Scroll the workspace to the related block's header, even for tall nested blocks.
+function scrollWorkspaceTo(block) {
+  const target = block.querySelector(".head, .block");
+  target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+// Keep the matching source line and its editor panel in view.
+function scrollSourceToLine(line) {
+  const style = getComputedStyle(src);
+  const lineHeight = parseFloat(style.lineHeight);
+  const padding = parseFloat(style.paddingTop);
+  const visibleHeight = src.clientHeight - padding * 2;
+  const lineTop = line * lineHeight;
+
+  if (lineTop < src.scrollTop) src.scrollTop = lineTop;
+  else if (lineTop + lineHeight > src.scrollTop + visibleHeight)
+    src.scrollTop = lineTop + lineHeight - visibleHeight;
+
+  setActive(relatedBlocks(line), line);
+  src.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
 src.addEventListener("input", draw);
 src.addEventListener("mousemove", (event) => {
   const line = lineAtPointer(event);
   setActive(relatedBlocks(line), line);
+});
+src.addEventListener("click", (event) => {
+  const line = lineAtPointer(event);
+  const blocks = relatedBlocks(line);
+  if (!blocks.length) return;
+
+  setActive(blocks, line);
+  scrollWorkspaceTo(blocks[0]);
 });
 src.addEventListener("scroll", () => {
   if (activeBlock) setActive([activeBlock], activeSourceLine);
@@ -788,6 +816,13 @@ ws.addEventListener("mouseout", (event) => {
   const block = event.target.closest(".mapped-block");
   if (!block || block.contains(event.relatedTarget)) return;
   setActive([], 0);
+});
+ws.addEventListener("click", (event) => {
+  const block = event.target.closest(".mapped-block");
+  if (!block) return;
+
+  const line = Number(block.dataset.sourceLines.split(",")[0]);
+  scrollSourceToLine(line);
 });
 function updateLanguageUI() {
   const lang = language.value;

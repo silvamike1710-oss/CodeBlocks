@@ -277,6 +277,9 @@ textarea {
 .mapped-block {
   display: contents;
 }
+.mapped-block > * {
+  cursor: pointer;
+}
 .mapped-block.is-related > * {
   outline: 2px solid #4c97ff;
   outline-offset: 2px;
