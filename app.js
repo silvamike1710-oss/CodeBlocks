@@ -293,6 +293,7 @@ function updateLanguageUI(){const lang=language.value;
   const label=lang==='javascript'?'JavaScript':lang==='html'?'HTML':'Python';
   document.getElementById('language-label').textContent=`(${label})`;
   document.getElementById('file-label').firstChild.nodeValue=`Open .${lang==='javascript'?'js':lang==='html'?'html':'py'} file`;
+  document.getElementById('sample').textContent=`Load ${label} sample`;
   document.getElementById('file').accept=`.${lang==='javascript'?'js':lang==='html'?'html':'py'},.txt,text/*`;
   src.placeholder=`Paste ${label} code here, or open a file…`}
 language.addEventListener('change',()=>{updateLanguageUI();src.value=SAMPLES[language.value];draw()});
