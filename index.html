@@ -8,9 +8,14 @@
 </head>
 <body>
 <header>
-  <h1>🧩 Code → Blocks <span class="subtitle">(Python)</span></h1>
+  <h1>🧩 Code → Blocks <span class="subtitle" id="language-label">(Python)</span></h1>
   <div class="btns">
-    <label class="btn">Open .py file<input id="file" type="file" accept=".py,.txt,text/*" hidden></label>
+    <select class="alt" id="language" aria-label="Code language">
+      <option value="python">Python</option>
+      <option value="javascript">JavaScript</option>
+      <option value="html">HTML</option>
+    </select>
+    <label class="btn" id="file-label">Open code file<input id="file" type="file" accept=".py,.js,.html,.txt,text/*" hidden></label>
     <button class="alt" id="sample">Load sample</button>
   </div>
 </header>

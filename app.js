@@ -41,7 +41,7 @@ function expr(s){s=s.trim();if(!s)return'';
   if(c){const col=c.name==='input'?COL.sense:MATH.has(c.name)?COL.op:COL.fn;
     return `<span class="rep" style="--c:${col}"><b>${esc(c.name)}</b>${c.args.map(expr).join('')}</span>`}
   if(/^[fbrFBR]?(['"]).*\1$/s.test(s))return `<span class="lit str">${esc(s.replace(/^[fbrFBR]?['"]|['"]$/g,''))}</span>`;
-  if(/^-?[\d.]+(e-?\d+)?$/.test(s)||/^(True|False|None)$/.test(s))return `<span class="lit">${esc(s)}</span>`;
+  if(/^-?[\d.]+(e-?\d+)?$/.test(s)||/^(True|False|None|true|false|null)$/.test(s))return `<span class="lit">${esc(s)}</span>`;
   if(/^[\[{]/.test(s))return `<span class="rep" style="--c:${COL.sense}">${esc(s)}</span>`;
   return pill(s,COL.var)}
 const bool=m=>`<span class="rep bool" style="--c:${COL.op}">${expr(m.l)}<b>${esc(m.op.trim())}</b>${expr(m.r)}</span>`;
@@ -94,8 +94,104 @@ function parse(lines){let p=0;
     if(p<lines.length&&lines[p].indent>L.indent)n.kids=block(lines[p].indent);out.push(n)}return out}
   return block(lines.length?lines[0].indent:0)}
 
+function mapJsOperators(text){let out='',chunk='',quote=null,escaped=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(quote){out+=c;if(escaped)escaped=false;else if(c==='\\')escaped=true;else if(c===quote)quote=null;continue}
+    if(c==='"'||c==="'"||c==='`'){out+=chunk.replace(/!==/g,'!=').replace(/===/g,'==').replace(/&&/g,' and ').replace(/\|\|/g,' or ').replace(/!(?!=)/g,'not ');chunk='';out+=c;quote=c;continue}
+    chunk+=c}
+  return out+chunk.replace(/!==/g,'!=').replace(/===/g,'==').replace(/&&/g,' and ').replace(/\|\|/g,' or ').replace(/!(?!=)/g,'not ')}
+function convertJSStatement(source,isBlock){let text=mapJsOperators(source.trim()).replace(/;+\s*$/,'').trim();let m;
+  if(!text)return'';
+  if((m=text.match(/^(async\s+)?function\s+([$\w]+)\s*\((.*)\)$/)))
+    return`${m[1]?'async ':''}def ${m[2]}(${m[3]}):`;
+  if((m=text.match(/^(?:const|let|var)\s+([$\w]+)\s*=\s*(?:\((.*?)\)|([$\w]+))\s*=>\s*(.*)$/)))
+    return isBlock?`def ${m[1]}(${m[2]??m[3]}):`:`${m[1]} = ${m[4]}`;
+  if((m=text.match(/^if\s*\((.*)\)$/)))return`if ${m[1]}:`;
+  if((m=text.match(/^else\s+if\s*\((.*)\)$/)))return`elif ${m[1]}:`;
+  if((m=text.match(/^else$/)))return'else:';
+  if((m=text.match(/^while\s*\((.*)\)$/)))return`while ${m[1]}:`;
+  if(/^do$/.test(text))return'while True:';
+  if((m=text.match(/^for\s*\(\s*(?:(?:let|const|var)\s+)?([$\w]+)\s*=\s*(.*?);\s*\1\s*(<|<=|>|>=)\s*(.*?);\s*\1\s*(\+\+|--|\+=\s*1|-=\s*1)\s*\)$/))){
+    const start=m[2],limit=m[4],increment=m[5],inclusive=m[3]==='<='||m[3]==='>=';
+    const end=inclusive?`(${limit}) + 1`:limit;
+    return`for ${m[1]} in range(${start}, ${end}${increment==='--'||increment==='-= 1'?', -1':''}):`}
+  if((m=text.match(/^for\s*\(\s*(?:(?:let|const|var)\s+)?([$\w]+)\s+(?:of|in)\s+(.*)\)$/)))
+    return`for ${m[1]} in ${m[2]}:`;
+  if((m=text.match(/^try$/)))return'try:';
+  if((m=text.match(/^catch\s*(?:\((.*?)\))?$/)))return`except ${m[1]||''}:`;
+  if(/^finally$/.test(text))return'finally:';
+  if((m=text.match(/^(?:const|let|var)\s+([$\w]+)\s*=\s*(.*)$/)))text=`${m[1]} = ${m[2]}`;
+  if((m=text.match(/^console\.log\s*\((.*)\)$/)))text=`print(${m[1]})`;
+  text=text.replace(/([$\w.[\]]+)\s*\+\+$/,'$1 += 1').replace(/([$\w.[\]]+)\s*--$/,'$1 -= 1');
+  if(isBlock)return`with ${text}:`;
+  return text}
+function parseJavaScript(source){const events=[];let inComment=false;
+  source.split('\n').forEach((raw,lineNumber)=>{let text='',quote=null,escaped=false,parens=0;
+    const flush=type=>{const value=text.trim();text='';if(value)events.push({type,text:value,lines:[lineNumber]})};
+    for(let i=0;i<raw.length;i++){const c=raw[i],next=raw[i+1];
+      if(inComment){if(c==='*'&&next==='/'){inComment=false;i++}continue}
+      if(quote){text+=c;if(escaped)escaped=false;else if(c==='\\')escaped=true;else if(c===quote)quote=null;continue}
+      if(c==='"'||c==="'"||c==='`'){quote=c;text+=c;continue}
+      if(c==='/'&&next==='/')break;
+      if(c==='/'&&next==='*'){inComment=true;i++;continue}
+      if(c==='('||c==='[')parens++;
+      else if(c===')'||c===']')parens=Math.max(0,parens-1);
+      if(parens===0&&c==='{'){flush('open');continue}
+      if(parens===0&&c==='}'){flush('statement');events.push({type:'close',lines:[lineNumber]});continue}
+      if(parens===0&&c===';'){flush('statement');continue}
+      text+=c}
+    flush('statement')});
+  const lines=[],openEntries=[];let indent=0;
+  for(const event of events){if(event.type==='close'){indent=Math.max(0,indent-1);
+      const open=openEntries.pop();if(open)for(const line of event.lines)if(!open.lines.includes(line))open.lines.push(line);continue}
+    const statement=convertJSStatement(event.text,event.type==='open');
+    if(statement){const entry={indent:indent*4,text:statement,lines:event.lines};lines.push(entry);
+      if(event.type==='open')openEntries.push(entry)}
+    if(event.type==='open')indent++}
+  return parse(lines)}
+
+const VOID_TAGS=new Set(['area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr']);
+function htmlLineNumbers(source,start,end){const lines=[];let current=0;
+  for(let i=0;i<start;i++)if(source[i]==='\n')current++;
+  lines.push(current);
+  for(let i=start;i<end;i++)if(source[i]==='\n')lines.push(++current);
+  return [...new Set(lines)]}
+function parseHTML(source){const root={kind:'root',children:[],lines:[]},stack=[root];
+  const tokens=/<\/?[^>]+>|<!--[\s\S]*?-->|<![^>]*>|[^<]+/g;let match;
+  while((match=tokens.exec(source))){const token=match[0],lines=htmlLineNumbers(source,match.index,tokens.lastIndex);
+    if(token.startsWith('<!--'))continue;
+    if(/^<!doctype\b/i.test(token)){stack.at(-1).children.push({kind:'text',text:token,lines});continue}
+    if(token.startsWith('</')){const name=(token.match(/^<\/\s*([^\s>]+)/)||[])[1]?.toLowerCase();if(!name)continue;
+      for(let i=stack.length-1;i>0;i--)if(stack[i].tag===name){stack[i].lines=[...new Set([...stack[i].lines,...lines])];stack.length=i;break}
+      continue}
+    if(token.startsWith('<')){const tagMatch=token.match(/^<\s*([^\s/>]+)([\s\S]*?)\/?>$/);if(!tagMatch)continue;
+      const tag=tagMatch[1].toLowerCase(),attrText=tagMatch[2];
+      const attrs=[...attrText.matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)].map(a=>[a[1],a[2]??a[3]??a[4]??'']);
+      const node={kind:'element',tag,attrs,children:[],lines};
+      stack.at(-1).children.push(node);
+      if(!VOID_TAGS.has(tag)&&!token.endsWith('/>'))stack.push(node);
+      continue}
+    const value=token.trim();if(value)stack.at(-1).children.push({kind:'text',text:value,lines})}
+  return root.children}
+function renderHTMLNode(node){let block;
+  if(node.kind==='text')block=S(COL.gray,`<span class="lit str">${esc(node.text)}</span>`);
+  else {const attrs=node.attrs.map(([name,value])=>pill(value?`${name}="${value}"`:name,COL.var)).join('');
+    block=C(COL.look,`&lt;<b>${esc(node.tag)}</b>&gt; ${attrs}`,node.children.map(renderHTMLNode).join(''))}
+  return`<div class="mapped-block" data-source-lines="${node.lines.join(',')}">${block}</div>`}
+
+function renderTree(tree){if(!tree.length)return'<div class="err">Blocks will appear here.</div>';
+  const defs=tree.filter(n=>/^(async\s+)?(def|class)\s/.test(n.text)),main=tree.filter(n=>!defs.includes(n));
+  let html=defs.map(d=>`<div class="script">${render(d)}</div>`).join('');
+  if(main.length)html=`<div class="script"><div class="block hat" style="--c:${COL.ev}">▶ when program starts</div>${stack(main)}</div>`+html;
+  return html}
+function renderHTML(){const tree=parseHTML(src.value);
+  return tree.length?`<div class="script">${tree.map(renderHTMLNode).join('')}</div>`:'<div class="err">Blocks will appear here.</div>'}
+
 function draw(){const ws=document.getElementById('ws');const src=document.getElementById('src').value;
-  try{const tree=parse(prep(src));
+  try{const language=document.getElementById('language').value;
+    if(language==='javascript'){const jsTree=parseJavaScript(src);ws.innerHTML=renderTree(jsTree);buildLineMap();return}
+    if(language==='html'){ws.innerHTML=renderHTML();buildLineMap();return}
+    const tree=parse(prep(src));
     if(!tree.length){ws.innerHTML='<div class="err">Blocks will appear here.</div>';buildLineMap();return}
     const defs=tree.filter(n=>/^(async\s+)?(def|class)\s/.test(n.text)),main=tree.filter(n=>!defs.includes(n));
     let h=defs.map(d=>`<div class="script">${render(d)}</div>`).join('');
@@ -130,8 +226,39 @@ while score < 20:
 
 greet("Scratcher")
 `;
+const SAMPLES={
+  python:SAMPLE,
+  javascript:`function greet(name) {
+  console.log("Hello, " + name);
+}
+
+let score = 0;
+for (let i = 0; i < 5; i++) {
+  if (i % 2 === 0) {
+    score += 1;
+  } else {
+    console.log("odd");
+  }
+}
+
+greet("Scratch");
+`,
+  html:`<!doctype html>
+<html>
+  <head>
+    <title>My page</title>
+  </head>
+  <body>
+    <h1 class="title">Hello!</h1>
+    <p>Welcome to my page.</p>
+    <img src="logo.png" alt="Logo">
+  </body>
+</html>
+`
+};
 const src=document.getElementById('src');
 const ws=document.getElementById('ws');
+const language=document.getElementById('language');
 let blocksByLine=new Map();
 let activeBlock=null;
 let activeSourceLine=0;
@@ -159,9 +286,16 @@ src.addEventListener('mousemove',event=>{const line=lineAtPointer(event);setActi
 src.addEventListener('scroll',()=>{if(activeBlock)setActive([activeBlock],activeSourceLine)});
 src.addEventListener('mouseleave',()=>setActive([],0));
 ws.addEventListener('mouseover',event=>{const block=event.target.closest('.mapped-block');if(!block)return;
-  const lines=block.dataset.sourceLines.split(',').map(Number);setActive([block],lines[0])});
+  const lines=block.dataset.sourceLines.split(',').map(Number);setActive(relatedBlocks(lines[0]),lines[0])});
 ws.addEventListener('mouseout',event=>{const block=event.target.closest('.mapped-block');if(!block||block.contains(event.relatedTarget))return;
   setActive([],0)});
-document.getElementById('sample').onclick=()=>{src.value=SAMPLE;draw()};
+function updateLanguageUI(){const lang=language.value;
+  const label=lang==='javascript'?'JavaScript':lang==='html'?'HTML':'Python';
+  document.getElementById('language-label').textContent=`(${label})`;
+  document.getElementById('file-label').firstChild.nodeValue=`Open .${lang==='javascript'?'js':lang==='html'?'html':'py'} file`;
+  document.getElementById('file').accept=`.${lang==='javascript'?'js':lang==='html'?'html':'py'},.txt,text/*`;
+  src.placeholder=`Paste ${label} code here, or open a file…`}
+language.addEventListener('change',()=>{updateLanguageUI();draw()});
+document.getElementById('sample').onclick=()=>{src.value=SAMPLES[language.value];draw()};
 document.getElementById('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{src.value=r.result;draw()};r.readAsText(f)};
-src.value=SAMPLE;draw();
+updateLanguageUI();src.value=SAMPLE;draw();

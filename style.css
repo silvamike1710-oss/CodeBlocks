@@ -9,7 +9,7 @@ h1{font-size:18px;margin:0}
 .subtitle{font-weight:400;color:var(--muted);font-size:13px}
 .btns{display:flex;gap:8px;flex-wrap:wrap}
 button,label.btn{background:#4C97FF;color:#fff;border:0;border-radius:8px;padding:8px 12px;font:600 13px system-ui,sans-serif;cursor:pointer}
-button.alt{background:var(--panel);color:var(--text);border:1px solid var(--border)}
+button.alt,select.alt{background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font:600 13px system-ui,sans-serif;cursor:pointer}
 main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:12px;padding:0 18px 18px;height:calc(100vh - 70px);min-height:420px}
 @media(max-width:800px){main{grid-template-columns:1fr;height:auto}.pane{min-height:340px}}
 .pane{background:var(--panel);border:1px solid var(--border);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
